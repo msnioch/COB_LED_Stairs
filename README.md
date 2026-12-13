@@ -30,11 +30,13 @@ compatible with the ESP32-S2. Do not connect a COB LED directly to an ESP32 pin.
 2. A measured distance from 100 mm (inclusive) to 1000 mm (exclusive) triggers
    the local LED and sends the local device ID to its ESP-NOW peer.
 3. Receiving an ESP-NOW message also requests the local LED to turn on.
-4. The LED ramps up to the configured brightness, stays on for up to 120
-   seconds, then ramps down. A new trigger resets the on-time; a trigger during
-   ramp-down starts the ramp-up again.
+4. The LED ramps up to the configured brightness, stays on for up to the
+   configured timeout, then ramps down. A new trigger resets
+   the on-time; a trigger during ramp-down starts the ramp-up again.
 
 ## Configuration
+
+### Static Configuration
 
 Edit `Device_Config.hpp` and `Esp_Now.hpp` for the installation:
 
@@ -43,10 +45,50 @@ Edit `Device_Config.hpp` and `Esp_Now.hpp` for the installation:
 - `GROUND_FLOOR_MAC` and `FIRST_FLOOR_MAC`: set these to the ESP-NOW MAC
   addresses of the corresponding peer boards.
 - `MIN_DIST` / `MAX_DIST`: detection range in millimetres.
-- `MAX_ENABLE_S`: maximum LED on-time in seconds.
 - `MAX_BRIGHT`: PWM brightness (0–255).
 - `TURN_ON_DELAY_MS` / `TURN_OFF_DELAY_MS`: ramp timing.
 - `I2C_SDA_PIN`, `I2C_SCL_PIN`, `LED_PWM_PIN`: wiring assignments.
+
+### Runtime Configuration (LittleFS)
+
+The firmware stores the LED on-time timeout (`MAX_ENABLE_S`) in a JSON
+configuration file on the ESP32's flash storage (LittleFS) at boot:
+
+- **First run**: If `/config.json` is missing, saves the default
+  `max_enable_s: 120` using the same verified write as configuration updates.
+- **Subsequent runs**: Loads the saved value from `/config.json`.
+- **Updating**: Use the authenticated `/config` page to set the timeout to
+  1–600 seconds. Saving updates LittleFS and the running configuration.
+
+The configuration is loaded before Wi-Fi initialization in `setup()`. After
+connecting, open `http://<device-ip>/config` in a browser and sign in with the
+same credentials used for `/update`. The IP address is printed on the serial
+monitor and may vary. The page and OTA are available during the 120-second
+startup window only; Wi-Fi is disconnected afterwards.
+
+The firmware uses `LittleFS.begin(true)` to mount the filesystem. If mounting
+fails with a filesystem error (`ESP_FAIL`), it attempts to format the filesystem
+partition and mount it again. Formatting deletes all files on that partition,
+including any saved configuration. After successful recovery, the firmware
+creates `/config.json` with the default timeout of 120 seconds. The partition
+is not formatted on normal startup.
+
+If mounting still fails or the configuration cannot be loaded, the configuration
+page returns an error and does not allow saving; see the serial monitor.
+Automatic formatting does not fix a missing filesystem partition or an invalid
+configuration file on a successfully mounted filesystem.
+Existing configurations with a value above 600 seconds are rejected without
+changing the file; update `/config.json` on the device to a value from 1 to 600.
+`config.json` shows the default file format. It is an example only:
+editing it in the repository does not update `/config.json` on a device.
+
+The configuration page uses the same credentials as `/update`, provided by
+`IoT_Lib`. HTTP does not encrypt traffic; use only on a trusted network and do
+not expose the device to the internet.
+
+To preview the configuration page without a device, run `python preview_config.py`
+from this directory and open the generated `config_preview.html` in a browser.
+The preview uses the firmware's default value and cannot save settings.
 
 Both controllers must use the same ESP-NOW Wi-Fi channel. The firmware sets
 channel 6 in `init_esp_now()`.
@@ -56,8 +98,10 @@ channel 6 in `init_esp_now()`.
 - Arduino IDE or Arduino CLI with the ESP32 Arduino core and an ESP32-S2 board
   definition. Select **ESP32S2 Dev Module**.
 - `Adafruit_VL53L0X` library.
+- `ArduinoJson` library (7.x) for JSON configuration parsing.
 - The project-specific `IoT_Lib.hpp` library, which supplies the Wi-Fi,
-  firmware-update, timer, and logging helpers used by the sketch.
+  firmware-update, timer, and logging helpers used by the sketch. Use a
+  version that supports route registration callbacks in `init_firmware_update`.
 - ElegantOTA 3.1.7 and its recommended async dependencies, if provided by
   `IoT_Lib.hpp`:
   - ESP32: `AsyncTCP` 3.3.7 and `ESPAsyncWebServer` 3.7.3
@@ -68,14 +112,24 @@ For ElegantOTA async mode, enable
 the library's setup instructions. The ESP8266 dependency is listed for
 reference by the existing ElegantOTA setup; this project targets ESP32-S2.
 
-## Build and upload
+## ESP32S2 Dev Module Configuration
 
-1. Install the board core and libraries above, including the project-specific
-   `IoT_Lib.hpp` dependency.
-2. Open `COB_LED_Stairs.ino` in Arduino IDE and select **ESP32S2 Dev Module**.
-3. Set the device ID and peer MAC address for this controller.
-4. Connect the hardware and build/upload the sketch to each board, using the
-   corresponding configuration on each.
+Configure the board options in Arduino IDE as follows:
 
-The `build/` directory contains generated compiler outputs; it is not required
-to build the firmware and should generally be excluded from version control.
+| Option | Value |
+| --- | --- |
+| USB CDC On Boot | Enabled |
+| CPU Frequency | 80MHz (WiFi) |
+| Core Debug Level | None |
+| USB DFU On Boot | Disabled |
+| Erase All Flash Before Sketch Upload | Disabled |
+| Flash Frequency | 80MHz |
+| Flash Mode | QIO |
+| Flash Size | 4MB (32Mb) |
+| JTAG Adapter | Disabled |
+| USB Firmware MSC On Boot | Disabled |
+| Partition Scheme | Default 4MB with spiffs (1.2MB APP/1.5MB SPIFFS) |
+| PSRAM | Disabled |
+| Upload Mode | Internal USB |
+| Upload Speed | 115200 |
+| Zigbee Mode | Disabled |

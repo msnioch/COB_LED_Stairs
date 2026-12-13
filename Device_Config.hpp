@@ -1,7 +1,9 @@
 #ifndef DEVICE_CONFIG
 #define DEVICE_CONFIG
+
 // Logging mode
-#define DEBUG_MODE_1
+// #define DEBUG_MODE_1
+
 #include <IoT_Lib.hpp>
 TaskHandle_t task;
 Timer main_timer;
@@ -12,7 +14,6 @@ const uint8_t device_id = 0;  // Parter = 0, Pietro = 1
 #define LOOP_DELAY_MS 50
 
 // Led config
-#define MAX_ENABLE_S 120
 #define MAX_BRIGHT 175        // maximum brightness is 255
 #define TURN_ON_DELAY_MS 30   // delay between steps while turn on
 #define TURN_OFF_DELAY_MS 90  // delay between steps while turn off

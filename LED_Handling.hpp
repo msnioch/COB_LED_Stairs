@@ -18,6 +18,7 @@ void turn_on_led()
   }
   main_timer.reset();
   req_turn_on_led = false;
+  Printf("LED on, timeout: %u seconds", config_max_enable_s)
 }
 
 void turn_off_led()
@@ -45,7 +46,7 @@ void led_handling_loop(void* parameter)
   {
     if (req_turn_on_led)
       turn_on_led();
-    else if (loc_led_turned_on && main_timer.read_s() > MAX_ENABLE_S)
+    else if (loc_led_turned_on && main_timer.read_s() > config_max_enable_s)
       turn_off_led();
     Printf()
     delay(LOOP_DELAY_MS);

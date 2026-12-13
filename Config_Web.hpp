@@ -1,0 +1,172 @@
+#ifndef CONFIG_WEB_HPP
+#define CONFIG_WEB_HPP
+
+#include <ElegantOTA.h>
+
+bool config_ready_for_web = false;
+
+void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
+                            const char *password, const bool config_ready)
+{
+  config_ready_for_web = config_ready;
+  const String token = String(esp_random(), HEX) + String(esp_random(), HEX) +
+                       String(esp_random(), HEX) + String(esp_random(), HEX);
+
+  server.on("/config", HTTP_GET, [token, username, password](AsyncWebServerRequest *request)
+  {
+    if (!request->authenticate(username, password))
+      return request->requestAuthentication();
+    if (!config_ready_for_web)
+      return request->send(503, "text/plain", "Configuration unavailable; check serial log.");
+
+    String page = F(R"HTML(<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Stair lighting configuration</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+      color: #eef4e8; background: radial-gradient(ellipse at 75% 0%, #243b19 0%, #101610 45%, #0b100d 100%);
+    }
+    .shell { width: min(100% - 40px, 960px); margin: 0 auto; }
+    header { border-bottom: 1px solid #29362a; }
+    .topbar { min-height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 12px; font-size: .88rem; font-weight: 750; letter-spacing: .04em; }
+    .brand-mark {
+      width: 36px; height: 36px; display: grid; place-items: center; border-radius: 11px;
+      color: #14200b; background: #b7f54a;
+    }
+    .brand-mark svg { width: 21px; height: 21px; }
+    .badge { color: #c1d0b8; font-size: .75rem; border: 1px solid #3b5034; border-radius: 99px; padding: 7px 11px; white-space: nowrap; }
+    .badge::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: #b7f54a; vertical-align: middle; }
+    main { flex: 1; padding: 40px 0 64px; }
+    h1 { margin: 14px 0 10px; font-size: clamp(2rem, 6vw, 3.3rem); line-height: 1.08; letter-spacing: -.045em; }
+    .intro { max-width: 470px; margin: 0; color: #a4b39e; line-height: 1.6; }
+    .card { max-width: 610px; margin-top: 40px; padding: 30px; border: 1px solid #344432; border-radius: 20px; background: #172019; box-shadow: 0 18px 55px #0005; }
+    .card-heading { display: flex; gap: 14px; align-items: flex-start; }
+    .icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border: 1px solid #405b30; border-radius: 12px; color: #b7f54a; background: #25371f; }
+    .icon svg { width: 21px; height: 21px; }
+    h2 { margin: 1px 0 5px; font-size: 1.1rem; letter-spacing: -.02em; }
+    .description { margin: 0; color: #a4b39e; font-size: .9rem; line-height: 1.5; }
+    .notice { margin: 24px 0 0; padding: 13px 15px; border: 1px solid #5b8730; border-radius: 10px; color: #d3fba5; background: #253b1c; font-size: .9rem; }
+    form { margin-top: 30px; }
+    .input-wrap { position: relative; }
+    input[type=number] {
+      width: 100%; padding: 15px 86px 15px 16px; border: 1px solid #42523e; border-radius: 11px;
+      outline: none; background: #0e1610; color: #f3faed; font: inherit; font-size: 1.15rem;
+    }
+    input[type=number]:focus-visible { border-color: #b7f54a; box-shadow: 0 0 0 3px #b7f54333; }
+    .unit { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: #94a68d; font-size: .82rem; pointer-events: none; }
+    .hint { margin: 10px 0 0; color: #a4b39e; font-size: .8rem; line-height: 1.5; }
+    .actions { display: flex; align-items: center; justify-content: flex-end; gap: 16px; margin-top: 28px; padding-top: 24px; border-top: 1px solid #344432; }
+    button {
+      border: 0; border-radius: 10px; padding: 13px 20px; color: #14200b; background: #b7f54a;
+      font: inherit; font-size: .9rem; font-weight: 750; cursor: pointer; white-space: nowrap;
+    }
+    button:hover { background: #c9ff70; }
+    button:focus-visible { outline: 3px solid #e1ffb5; outline-offset: 3px; }
+    footer { border-top: 1px solid #29362a; color: #899a84; font-size: .76rem; }
+    .footer-content { padding: 20px 0; }
+    @media (max-width: 520px) {
+      .shell { width: calc(100% - 32px); }
+      .topbar { min-height: 66px; }
+      main { padding: 24px 0 48px; }
+      .card { margin-top: 30px; padding: 22px; }
+      .actions { align-items: stretch; flex-direction: column; }
+      button { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="shell topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h5v-4h5v-4h5V7"/></svg></span>
+        COB LED STAIRS
+      </div>
+      <span class="badge">Setup mode</span>
+    </div>
+  </header>
+  <main class="shell">
+    <h1>Configure your stairs</h1>
+    <p class="intro">Saved to the device and kept after restart</p>
+    <section class="card" aria-labelledby="lighting-title">
+      <div class="card-heading">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></span>
+        <div><h2 id="lighting-title">Lighting duration</h2><p class="description">Set the delay before the lights begin to turn off</p></div>
+      </div>)HTML");
+    if (request->hasParam("saved"))
+      page += F("<p class=\"notice\" role=\"status\">Configuration saved.</p>");
+    page += F(R"HTML(
+      <form method="post" action="/config">
+        <div class="input-wrap">
+          <input id="max_enable_s" name="max_enable_s" type="number" min="1" max="600" required aria-labelledby="lighting-title" aria-describedby="duration-hint" value=")HTML");
+    page += String(config_max_enable_s);
+    page += F(R"HTML(">
+          <span class="unit">seconds</span>
+        </div>
+        <p class="hint" id="duration-hint">Choose a value between 1 and 600 seconds</p>
+        <input type="hidden" name="token" value=")HTML");
+    page += token;
+    page += F(R"HTML(">
+        <div class="actions">
+          <button type="submit">Save changes &rarr;</button>
+        </div>
+      </form>
+    </section>
+  </main>
+  <footer><div class="shell footer-content">COB LED STAIRS &nbsp;&middot;&nbsp; &copy; Mateusz &#346;nioch. All rights reserved.</div></footer>
+</body>
+</html>)HTML");
+
+    AsyncWebServerResponse *response = request->beginResponse(200, "text/html; charset=utf-8", page);
+    response->addHeader("Cache-Control", "no-store");
+    request->send(response);
+  });
+
+  server.on("/config", HTTP_POST, [token, username, password](AsyncWebServerRequest *request)
+  {
+    if (!request->authenticate(username, password))
+      return request->requestAuthentication();
+    if (!config_ready_for_web)
+      return request->send(503, "text/plain", "Configuration unavailable; check serial log.");
+    if (!request->hasParam("token", true) || request->getParam("token", true)->value() != token)
+      return request->send(403, "text/plain", "Invalid request token.");
+    if (!request->hasParam("max_enable_s", true))
+      return request->send(400, "text/plain", "Missing max_enable_s.");
+
+    const String value = request->getParam("max_enable_s", true)->value();
+    if (value.length() == 0 || value.length() > 5)
+      return request->send(400, "text/plain", "Allowed range: 1-600 seconds.");
+    for (size_t i = 0; i < value.length(); ++i)
+    {
+      if (value[i] < '0' || value[i] > '9')
+        return request->send(400, "text/plain", "Allowed range: 1-600 seconds.");
+    }
+
+    const unsigned long seconds = value.toInt();
+    if (seconds == 0 || seconds > MAX_CONFIG_ENABLE_S)
+      return request->send(400, "text/plain", "Allowed range: 1-600 seconds.");
+    if (!save_config(static_cast<uint16_t>(seconds)))
+      return request->send(500, "text/plain", "Failed to save configuration; check serial log.");
+
+    request->redirect("/config?saved=1");
+  });
+
+  ElegantOTA.onStart([]()
+  {
+    config_ready_for_web = false;
+    LittleFS.end();
+  });
+  ElegantOTA.onEnd([](bool)
+  {
+    config_ready_for_web = load_config();
+  });
+}
+
+#endif

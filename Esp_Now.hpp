@@ -9,7 +9,7 @@ bool req_turn_on_led = false;
 const uint8_t broadcast_MAC[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 const uint8_t GROUND_FLOOR_MAC[] = {0x48, 0x27, 0xE2, 0x46, 0xD6, 0x0C};
 const uint8_t FIRST_FLOOR_MAC[] = {0xCC, 0x8D, 0xA2, 0x8D, 0x01, 0x1C};
-const uint8_t *send_MAC = device_id ? GROUND_FLOOR_MAC : FIRST_FLOOR_MAC;
+const uint8_t *const send_MAC = device_id ? GROUND_FLOOR_MAC : FIRST_FLOOR_MAC;
 
 // ESP-NOW callback when data is sent
 void on_data_sent(const uint8_t *mac_addr, esp_now_send_status_t status)
