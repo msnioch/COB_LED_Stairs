@@ -1,0 +1,61 @@
+#ifndef LED_HANDLING
+#define LED_HANDLING
+
+bool loc_led_turned_on = false;
+int16_t step = 0;
+
+void turn_on_led()
+{
+  if (!loc_led_turned_on)
+  {
+    loc_led_turned_on = true;
+    for(step; step <= MAX_BRIGHT; ++step)
+    {
+      analogWrite(LED_PWM_PIN, step);
+      Printf("step: %u", step)
+      delay(TURN_ON_DELAY_MS);
+    }
+  }
+  main_timer.reset();
+  req_turn_on_led = false;
+}
+
+void turn_off_led()
+{
+  if (loc_led_turned_on)
+  {
+    loc_led_turned_on = false;
+    for(step; step >= 0; --step)
+    {
+      if (req_turn_on_led)
+      {
+        turn_on_led();
+        return;
+      }
+      analogWrite(LED_PWM_PIN, step);
+      Printf("step: %u", step)
+      delay(TURN_OFF_DELAY_MS);
+    }
+  }
+}
+
+void led_handling_loop(void* parameter)
+{
+  while(true)
+  {
+    if (req_turn_on_led)
+      turn_on_led();
+    else if (loc_led_turned_on && main_timer.read_s() > MAX_ENABLE_S)
+      turn_off_led();
+    Printf()
+    delay(LOOP_DELAY_MS);
+  }
+}
+
+void init_led_handling()
+{
+  pinMode(LED_PWM_PIN, OUTPUT);
+  analogWrite(LED_PWM_PIN, step);
+}
+
+#endif LED_HANDLING
