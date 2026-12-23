@@ -77,7 +77,11 @@ The configuration is loaded before Wi-Fi initialization in `setup()`. After
 connecting, open `http://<device-ip>/config` in a browser and sign in with the
 same credentials used for `/update`. The IP address is printed on the serial
 monitor and may vary. The page and OTA are available during the 120-second
-startup window only; Wi-Fi is disconnected afterwards.
+startup window only; Wi-Fi is disconnected afterwards. The header on `/config`
+shows the seconds remaining in that same update window. JavaScript counts down
+from the remaining time reported by the firmware; refreshing the page does not
+restart the window. When it reaches zero, the page displays "Setup window ended"
+and disables the form.
 
 The firmware uses `LittleFS.begin(true)` to mount the filesystem. If mounting
 fails with a filesystem error (`ESP_FAIL`), it attempts to format the filesystem
@@ -102,6 +106,7 @@ not expose the device to the internet.
 To preview the configuration page without a device, run `python preview_config.py`
 from this directory and open the generated `config_preview.html` in a browser.
 The preview uses the firmware's default values and cannot save settings.
+The live countdown is available only on the device, not in the preview.
 
 Both controllers must use the same ESP-NOW Wi-Fi channel. The firmware sets
 channel 6 in `init_esp_now()`.
@@ -114,7 +119,8 @@ channel 6 in `init_esp_now()`.
 - `ArduinoJson` library (7.x) for JSON configuration parsing.
 - The project-specific `IoT_Lib.hpp` library, which supplies the Wi-Fi,
   firmware-update, timer, and logging helpers used by the sketch. Use a
-  version that supports route registration callbacks in `init_firmware_update`.
+  version that supports route registration callbacks in `init_firmware_update`
+  and provides `firmware_update_remaining_ms()` for the configuration countdown.
 - ElegantOTA 3.1.7 and its recommended async dependencies, if provided by
   `IoT_Lib.hpp`:
   - ESP32: `AsyncTCP` 3.3.7 and `ESPAsyncWebServer` 3.7.3

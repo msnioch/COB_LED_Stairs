@@ -19,6 +19,7 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
     if (!config_ready_for_web)
       return request->send(503, "text/plain", "Configuration unavailable; check serial log.");
 
+    const uint32_t update_remaining_ms = firmware_update_remaining_ms();
     String page = F(R"HTML(<!doctype html>
 <html lang="en">
 <head>
@@ -75,7 +76,7 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
     .footer-content { padding: 20px 0; }
     @media (max-width: 520px) {
       .shell { width: calc(100% - 32px); }
-      .topbar { min-height: 66px; }
+      .topbar { min-height: 66px; flex-wrap: wrap; padding: 12px 0; gap: 8px; }
       main { padding: 24px 0 48px; }
       .card { margin-top: 30px; padding: 22px; }
       .actions { align-items: stretch; flex-direction: column; }
@@ -90,7 +91,9 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h5v-4h5v-4h5V7"/></svg></span>
         COB LED STAIRS
       </div>
-      <span class="badge">Setup mode</span>
+      <span class="badge">Setup mode &middot; <span id="update-countdown" data-remaining-ms=")HTML");
+    page += String(update_remaining_ms);
+    page += F(R"HTML(">Countdown requires JavaScript</span></span>
     </div>
   </header>
   <main class="shell">
@@ -147,6 +150,30 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
     </section>
   </main>
   <footer><div class="shell footer-content">COB LED STAIRS &nbsp;&middot;&nbsp; &copy; Mateusz &#346;nioch. All rights reserved.</div></footer>
+  <script>
+    (() => {
+      const countdown = document.getElementById('update-countdown');
+      if (countdown.dataset.preview === 'true') {
+        countdown.textContent = 'Countdown available on device';
+        return;
+      }
+      const deadline = performance.now() + Number(countdown.dataset.remainingMs);
+      let interval;
+      const updateCountdown = () => {
+        const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+        countdown.textContent = seconds > 0 ? `${seconds} s remaining` : 'Setup window ended';
+        if (seconds === 0) {
+          clearInterval(interval);
+          document.querySelectorAll('form input, form button').forEach(control => {
+            control.disabled = true;
+          });
+        }
+      };
+      interval = setInterval(updateCountdown, 250);
+      updateCountdown();
+      document.addEventListener('visibilitychange', updateCountdown);
+    })();
+  </script>
 </body>
 </html>)HTML");
 
