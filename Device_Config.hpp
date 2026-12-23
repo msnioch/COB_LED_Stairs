@@ -14,9 +14,10 @@ const uint8_t device_id = 0;  // Parter = 0, Pietro = 1
 #define LOOP_DELAY_MS 50
 
 // Led config
-#define MAX_BRIGHT 175        // maximum brightness is 255
-#define TURN_ON_DELAY_MS 30   // delay between steps while turn on
-#define TURN_OFF_DELAY_MS 90  // delay between steps while turn off
+#define DEFAULT_MAX_ENABLE_S 120
+#define DEFAULT_MAX_BRIGHT 175
+#define DEFAULT_TURN_ON_DELAY_MS 30
+#define DEFAULT_TURN_OFF_DELAY_MS 90
 
 // Pins configuration
 #define I2C_SCL_PIN 35  // D1

@@ -9,11 +9,13 @@ void turn_on_led()
   if (!loc_led_turned_on)
   {
     loc_led_turned_on = true;
-    for(step; step <= MAX_BRIGHT; ++step)
+    if (step < 0)
+      step = 0;
+    for(step; step <= config_max_bright; ++step)
     {
       analogWrite(LED_PWM_PIN, step);
       Printf("step: %u", step)
-      delay(TURN_ON_DELAY_MS);
+      delay(config_turn_on_delay_ms);
     }
   }
   main_timer.reset();
@@ -26,6 +28,8 @@ void turn_off_led()
   if (loc_led_turned_on)
   {
     loc_led_turned_on = false;
+    if (step > config_max_bright)
+      step = config_max_bright;
     for(step; step >= 0; --step)
     {
       if (req_turn_on_led)
@@ -35,7 +39,7 @@ void turn_off_led()
       }
       analogWrite(LED_PWM_PIN, step);
       Printf("step: %u", step)
-      delay(TURN_OFF_DELAY_MS);
+      delay(config_turn_off_delay_ms);
     }
   }
 }

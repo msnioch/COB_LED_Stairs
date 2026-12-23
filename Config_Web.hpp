@@ -44,7 +44,7 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
     .brand-mark svg { width: 21px; height: 21px; }
     .badge { color: #c1d0b8; font-size: .75rem; border: 1px solid #3b5034; border-radius: 99px; padding: 7px 11px; white-space: nowrap; }
     .badge::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: #b7f54a; vertical-align: middle; }
-    main { flex: 1; padding: 40px 0 64px; }
+    main { flex: 1; padding: 20px 0 64px; }
     h1 { margin: 14px 0 10px; font-size: clamp(2rem, 6vw, 3.3rem); line-height: 1.08; letter-spacing: -.045em; }
     .intro { max-width: 470px; margin: 0; color: #a4b39e; line-height: 1.6; }
     .card { max-width: 610px; margin-top: 40px; padding: 30px; border: 1px solid #344432; border-radius: 20px; background: #172019; box-shadow: 0 18px 55px #0005; }
@@ -55,6 +55,7 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
     .description { margin: 0; color: #a4b39e; font-size: .9rem; line-height: 1.5; }
     .notice { margin: 24px 0 0; padding: 13px 15px; border: 1px solid #5b8730; border-radius: 10px; color: #d3fba5; background: #253b1c; font-size: .9rem; }
     form { margin-top: 30px; }
+    .field-label { display: block; margin: 24px 0 10px; font-size: .9rem; font-weight: 750; }
     .input-wrap { position: relative; }
     input[type=number] {
       width: 100%; padding: 15px 86px 15px 16px; border: 1px solid #42523e; border-radius: 11px;
@@ -98,19 +99,44 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
     <section class="card" aria-labelledby="lighting-title">
       <div class="card-heading">
         <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></span>
-        <div><h2 id="lighting-title">Lighting duration</h2><p class="description">Set the delay before the lights begin to turn off</p></div>
+        <div><h2 id="lighting-title">Lighting settings</h2><p class="description">Configure duration, brightness and fade timing</p></div>
       </div>)HTML");
     if (request->hasParam("saved"))
       page += F("<p class=\"notice\" role=\"status\">Configuration saved.</p>");
     page += F(R"HTML(
       <form method="post" action="/config">
+        <label for="max_enable_s">Lighting duration</label>
         <div class="input-wrap">
-          <input id="max_enable_s" name="max_enable_s" type="number" min="1" max="600" required aria-labelledby="lighting-title" aria-describedby="duration-hint" value=")HTML");
+          <input id="max_enable_s" name="max_enable_s" type="number" min="1" max="600" required aria-describedby="duration-hint" value=")HTML");
     page += String(config_max_enable_s);
     page += F(R"HTML(">
           <span class="unit">seconds</span>
         </div>
         <p class="hint" id="duration-hint">Choose a value between 1 and 600 seconds</p>
+        <label class="field-label" for="max_bright">Maximum brightness</label>
+        <div class="input-wrap">
+          <input id="max_bright" name="max_bright" type="number" min="1" max="255" required aria-describedby="brightness-hint" value=")HTML");
+    page += String(config_max_bright);
+    page += F(R"HTML(">
+          <span class="unit">PWM</span>
+        </div>
+        <p class="hint" id="brightness-hint">Choose a value between 1 and 255; 255 is full brightness</p>
+        <label class="field-label" for="turn_on_delay_ms">Fade-in step delay</label>
+        <div class="input-wrap">
+          <input id="turn_on_delay_ms" name="turn_on_delay_ms" type="number" min="1" max="255" required aria-describedby="fade-in-hint" value=")HTML");
+    page += String(config_turn_on_delay_ms);
+    page += F(R"HTML(">
+          <span class="unit">ms / step</span>
+        </div>
+        <p class="hint" id="fade-in-hint">Choose a value between 1 and 255 milliseconds per fade-in step</p>
+        <label class="field-label" for="turn_off_delay_ms">Fade-out step delay</label>
+        <div class="input-wrap">
+          <input id="turn_off_delay_ms" name="turn_off_delay_ms" type="number" min="1" max="255" required aria-describedby="fade-out-hint" value=")HTML");
+    page += String(config_turn_off_delay_ms);
+    page += F(R"HTML(">
+          <span class="unit">ms / step</span>
+        </div>
+        <p class="hint" id="fade-out-hint">Choose a value between 1 and 255 milliseconds per fade-out step</p>
         <input type="hidden" name="token" value=")HTML");
     page += token;
     page += F(R"HTML(">
@@ -137,22 +163,30 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
       return request->send(503, "text/plain", "Configuration unavailable; check serial log.");
     if (!request->hasParam("token", true) || request->getParam("token", true)->value() != token)
       return request->send(403, "text/plain", "Invalid request token.");
-    if (!request->hasParam("max_enable_s", true))
-      return request->send(400, "text/plain", "Missing max_enable_s.");
-
-    const String value = request->getParam("max_enable_s", true)->value();
-    if (value.length() == 0 || value.length() > 5)
-      return request->send(400, "text/plain", "Allowed range: 1-600 seconds.");
-    for (size_t i = 0; i < value.length(); ++i)
+    const char *fields[] = {"max_enable_s", "max_bright", "turn_on_delay_ms", "turn_off_delay_ms"};
+    uint16_t values[4];
+    for (size_t i = 0; i < 4; ++i)
     {
-      if (value[i] < '0' || value[i] > '9')
-        return request->send(400, "text/plain", "Allowed range: 1-600 seconds.");
+      if (!request->hasParam(fields[i], true))
+        return request->send(400, "text/plain", String("Missing ") + fields[i] + ".");
+      const String value = request->getParam(fields[i], true)->value();
+      const String range_error = String("Invalid ") + fields[i] +
+                                 (i == 0 ? " (expected 1-600 seconds)." : " (expected 1-255).");
+      if (value.length() == 0 || value.length() > 3)
+        return request->send(400, "text/plain", range_error);
+      for (size_t j = 0; j < value.length(); ++j)
+      {
+        if (value[j] < '0' || value[j] > '9')
+          return request->send(400, "text/plain", range_error);
+      }
+      const unsigned long number = value.toInt();
+      if ((i == 0 && (number == 0 || number > MAX_CONFIG_ENABLE_S)) ||
+          (i != 0 && (number == 0 || number > 255)))
+        return request->send(400, "text/plain", range_error);
+      values[i] = static_cast<uint16_t>(number);
     }
 
-    const unsigned long seconds = value.toInt();
-    if (seconds == 0 || seconds > MAX_CONFIG_ENABLE_S)
-      return request->send(400, "text/plain", "Allowed range: 1-600 seconds.");
-    if (!save_config(static_cast<uint16_t>(seconds)))
+    if (!save_config(values[0], values[1], values[2], values[3]))
       return request->send(500, "text/plain", "Failed to save configuration; check serial log.");
 
     request->redirect("/config?saved=1");

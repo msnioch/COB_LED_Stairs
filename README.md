@@ -45,20 +45,33 @@ Edit `Device_Config.hpp` and `Esp_Now.hpp` for the installation:
 - `GROUND_FLOOR_MAC` and `FIRST_FLOOR_MAC`: set these to the ESP-NOW MAC
   addresses of the corresponding peer boards.
 - `MIN_DIST` / `MAX_DIST`: detection range in millimetres.
-- `MAX_BRIGHT`: PWM brightness (0–255).
-- `TURN_ON_DELAY_MS` / `TURN_OFF_DELAY_MS`: ramp timing.
+- `DEFAULT_MAX_BRIGHT`, `DEFAULT_TURN_ON_DELAY_MS`,
+  `DEFAULT_TURN_OFF_DELAY_MS`: initial LED settings, overridden by saved
+  runtime configuration.
 - `I2C_SDA_PIN`, `I2C_SCL_PIN`, `LED_PWM_PIN`: wiring assignments.
 
 ### Runtime Configuration (LittleFS)
 
-The firmware stores the LED on-time timeout (`MAX_ENABLE_S`) in a JSON
-configuration file on the ESP32's flash storage (LittleFS) at boot:
+The firmware stores the LED settings in `/config.json` on the ESP32's flash
+storage (LittleFS):
 
-- **First run**: If `/config.json` is missing, saves the default
-  `max_enable_s: 120` using the same verified write as configuration updates.
+| JSON field | Allowed range | Default | Meaning |
+| --- | --- | --- | --- |
+| `max_enable_s` | 1–600 | 120 | Time before fading out, in seconds |
+| `max_bright` | 1–255 | 175 | Maximum PWM brightness; 255 is full brightness |
+| `turn_on_delay_ms` | 1–255 | 30 | Delay per fade-in step, in milliseconds |
+| `turn_off_delay_ms` | 1–255 | 90 | Delay per fade-out step, in milliseconds |
+
+- **First run**: If `/config.json` is missing, saves all default settings
+  using the same verified write as configuration updates.
 - **Subsequent runs**: Loads the saved value from `/config.json`.
-- **Updating**: Use the authenticated `/config` page to set the timeout to
-  1–600 seconds. Saving updates LittleFS and the running configuration.
+- **Updating**: Use the authenticated `/config` page to edit all four settings.
+  Saving updates LittleFS and the running configuration together only after
+  the complete file has been written and verified.
+
+Older files containing only `max_enable_s` remain supported: missing LED fields
+use their defaults and are included in the next save. Invalid existing fields
+are rejected without replacing the file, including LED fields set to 0.
 
 The configuration is loaded before Wi-Fi initialization in `setup()`. After
 connecting, open `http://<device-ip>/config` in a browser and sign in with the
@@ -70,7 +83,7 @@ The firmware uses `LittleFS.begin(true)` to mount the filesystem. If mounting
 fails with a filesystem error (`ESP_FAIL`), it attempts to format the filesystem
 partition and mount it again. Formatting deletes all files on that partition,
 including any saved configuration. After successful recovery, the firmware
-creates `/config.json` with the default timeout of 120 seconds. The partition
+creates `/config.json` with all default settings. The partition
 is not formatted on normal startup.
 
 If mounting still fails or the configuration cannot be loaded, the configuration
@@ -88,7 +101,7 @@ not expose the device to the internet.
 
 To preview the configuration page without a device, run `python preview_config.py`
 from this directory and open the generated `config_preview.html` in a browser.
-The preview uses the firmware's default value and cannot save settings.
+The preview uses the firmware's default values and cannot save settings.
 
 Both controllers must use the same ESP-NOW Wi-Fi channel. The firmware sets
 channel 6 in `init_esp_now()`.

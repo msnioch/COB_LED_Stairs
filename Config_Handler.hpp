@@ -5,21 +5,34 @@
 #include <ArduinoJson.h>
 
 #define CONFIG_FILE "/config.json"
-#define DEFAULT_MAX_ENABLE_S 120
 
 const uint16_t MAX_CONFIG_ENABLE_S = 600;
 uint16_t config_max_enable_s = DEFAULT_MAX_ENABLE_S;
+uint8_t config_max_bright = DEFAULT_MAX_BRIGHT;
+uint8_t config_turn_on_delay_ms = DEFAULT_TURN_ON_DELAY_MS;
+uint8_t config_turn_off_delay_ms = DEFAULT_TURN_OFF_DELAY_MS;
 
-bool save_config(const uint16_t max_enable_s)
+bool save_config(const uint16_t max_enable_s, const uint16_t max_bright,
+                 const uint16_t turn_on_delay_ms, const uint16_t turn_off_delay_ms)
 {
   if (max_enable_s == 0 || max_enable_s > MAX_CONFIG_ENABLE_S)
   {
     Serial.println("Invalid max_enable_s (expected 1-600).");
     return false;
   }
+  if (max_bright == 0 || max_bright > 255 ||
+      turn_on_delay_ms == 0 || turn_on_delay_ms > 255 ||
+      turn_off_delay_ms == 0 || turn_off_delay_ms > 255)
+  {
+    Serial.println("Invalid LED configuration (expected 1-255).");
+    return false;
+  }
 
   JsonDocument doc;
   doc["max_enable_s"] = max_enable_s;
+  doc["max_bright"] = max_bright;
+  doc["turn_on_delay_ms"] = turn_on_delay_ms;
+  doc["turn_off_delay_ms"] = turn_off_delay_ms;
 
   const char *tempFile = "/config.tmp";
   File configFile = LittleFS.open(tempFile, "w");
@@ -51,7 +64,13 @@ bool save_config(const uint16_t max_enable_s)
   const DeserializationError error = deserializeJson(verification, verificationFile);
   verificationFile.close();
   if (error || !verification["max_enable_s"].is<uint16_t>() ||
-      verification["max_enable_s"].as<uint16_t>() != max_enable_s)
+      verification["max_enable_s"].as<uint16_t>() != max_enable_s ||
+      !verification["max_bright"].is<uint16_t>() ||
+      verification["max_bright"].as<uint16_t>() != max_bright ||
+      !verification["turn_on_delay_ms"].is<uint16_t>() ||
+      verification["turn_on_delay_ms"].as<uint16_t>() != turn_on_delay_ms ||
+      !verification["turn_off_delay_ms"].is<uint16_t>() ||
+      verification["turn_off_delay_ms"].as<uint16_t>() != turn_off_delay_ms)
   {
     Serial.println("Failed to verify temporary config file!");
     LittleFS.remove(tempFile);
@@ -66,6 +85,9 @@ bool save_config(const uint16_t max_enable_s)
   }
 
   config_max_enable_s = max_enable_s;
+  config_max_bright = static_cast<uint8_t>(max_bright);
+  config_turn_on_delay_ms = static_cast<uint8_t>(turn_on_delay_ms);
+  config_turn_off_delay_ms = static_cast<uint8_t>(turn_off_delay_ms);
   Printf("Config saved with MAX_ENABLE_S: %u", max_enable_s)
   return true;
 }
@@ -81,7 +103,8 @@ bool load_config()
   if (!LittleFS.exists(CONFIG_FILE))
   {
     Printf("Config file not found, creating default...")
-    return save_config(DEFAULT_MAX_ENABLE_S);
+    return save_config(DEFAULT_MAX_ENABLE_S, DEFAULT_MAX_BRIGHT,
+                       DEFAULT_TURN_ON_DELAY_MS, DEFAULT_TURN_OFF_DELAY_MS);
   }
 
   File configFile = LittleFS.open(CONFIG_FILE, "r");
@@ -110,7 +133,26 @@ bool load_config()
     return false;
   }
 
+  const char *led_fields[] = {"max_bright", "turn_on_delay_ms", "turn_off_delay_ms"};
+  uint8_t led_values[] = {DEFAULT_MAX_BRIGHT, DEFAULT_TURN_ON_DELAY_MS,
+                          DEFAULT_TURN_OFF_DELAY_MS};
+  for (size_t i = 0; i < 3; ++i)
+  {
+    if (doc[led_fields[i]].isUnbound())
+      continue;
+    if (!doc[led_fields[i]].is<uint8_t>() ||
+        doc[led_fields[i]].as<uint8_t>() == 0)
+    {
+      Serial.printf("Invalid %s in config file (expected 1-255).\n", led_fields[i]);
+      return false;
+    }
+    led_values[i] = doc[led_fields[i]].as<uint8_t>();
+  }
+
   config_max_enable_s = doc["max_enable_s"].as<uint16_t>();
+  config_max_bright = led_values[0];
+  config_turn_on_delay_ms = led_values[1];
+  config_turn_off_delay_ms = led_values[2];
   Printf("Loaded MAX_ENABLE_S: %u seconds", config_max_enable_s)
   return true;
 }
