@@ -48,6 +48,8 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
     main { flex: 1; padding: 20px 0 64px; }
     h1 { margin: 14px 0 10px; font-size: clamp(2rem, 6vw, 3.3rem); line-height: 1.08; letter-spacing: -.045em; }
     .intro { max-width: 470px; margin: 0; color: #a4b39e; line-height: 1.6; }
+    .device-mac { margin: 12px 0 0; color: #a4b39e; font-size: .85rem; }
+    .device-mac code { color: #d3fba5; font: inherit; font-variant-numeric: tabular-nums; }
     .card { max-width: 610px; margin-top: 40px; padding: 30px; border: 1px solid #344432; border-radius: 20px; background: #172019; box-shadow: 0 18px 55px #0005; }
     .card-heading { display: flex; gap: 14px; align-items: flex-start; }
     .icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border: 1px solid #405b30; border-radius: 12px; color: #b7f54a; background: #25371f; }
@@ -99,6 +101,9 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
   <main class="shell">
     <h1>Configure your stairs</h1>
     <p class="intro">Saved to the device and kept after restart</p>
+    <p class="device-mac">Device MAC: <code>)HTML");
+    page += String(device_mac_address);
+    page += F(R"HTML(</code></p>
     <section class="card" aria-labelledby="lighting-title">
       <div class="card-heading">
         <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></span>

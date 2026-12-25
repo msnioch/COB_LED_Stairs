@@ -52,8 +52,8 @@ Edit `Device_Config.hpp` and `Esp_Now.hpp` for the installation:
 
 ### Runtime Configuration (LittleFS)
 
-The firmware stores the LED settings in `/config.json` on the ESP32's flash
-storage (LittleFS):
+The firmware stores the LED settings and the device's station MAC address in
+`/config.json` on the ESP32's flash storage (LittleFS):
 
 | JSON field | Allowed range | Default | Meaning |
 | --- | --- | --- | --- |
@@ -61,6 +61,7 @@ storage (LittleFS):
 | `max_bright` | 1–255 | 175 | Maximum PWM brightness; 255 is full brightness |
 | `turn_on_delay_ms` | 1–255 | 30 | Delay per fade-in step, in milliseconds |
 | `turn_off_delay_ms` | 1–255 | 90 | Delay per fade-out step, in milliseconds |
+| `device_mac` | MAC address | Read from device | ESP32 station interface MAC address |
 
 - **First run**: If `/config.json` is missing, saves all default settings
   using the same verified write as configuration updates.
@@ -72,6 +73,9 @@ storage (LittleFS):
 Older files containing only `max_enable_s` remain supported: missing LED fields
 use their defaults and are included in the next save. Invalid existing fields
 are rejected without replacing the file, including LED fields set to 0.
+If `device_mac` is absent, the firmware reads the station MAC and adds it to the
+configuration once. Existing valid MAC values are retained on subsequent boots
+and configuration updates. The MAC is also displayed on the `/config` page.
 
 The configuration is loaded before Wi-Fi initialization in `setup()`. After
 connecting, open `http://<device-ip>/config` in a browser and sign in with the

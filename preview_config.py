@@ -16,7 +16,10 @@ def main():
     config = (ROOT / "Config_Handler.hpp").read_text(encoding="utf-8")
     device = (ROOT / "Device_Config.hpp").read_text(encoding="utf-8")
 
-    defaults = {"update_remaining_ms": "0"}
+    defaults = {
+        "update_remaining_ms": "0",
+        "device_mac_address": "00:00:00:00:00:00",
+    }
     for variable, macro in (
         ("config_max_enable_s", "DEFAULT_MAX_ENABLE_S"),
         ("config_max_bright", "DEFAULT_MAX_BRIGHT"),
