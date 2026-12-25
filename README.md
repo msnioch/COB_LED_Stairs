@@ -1,9 +1,9 @@
 # COB LED Stairs
 
-Firmware for a pair of ESP32-S2 controllers that switch stair lighting when a
-VL53L0X time-of-flight distance sensor detects a nearby object. The controllers
-notify one another over ESP-NOW so that either end of the stairs can trigger
-the lighting.
+Firmware for ESP32-S2 controllers that switch stair lighting when a VL53L0X
+time-of-flight distance sensor detects a nearby object. Paired controllers
+(typically one at each end of the stairs) notify one another over ESP-NOW, so
+that any of them can trigger the lighting.
 
 ## Hardware
 
@@ -28,11 +28,12 @@ compatible with the ESP32-S2. Do not connect a COB LED directly to an ESP32 pin.
 1. The VL53L0X takes continuous range measurements. The firmware averages four
    readings.
 2. A measured distance from 100 mm (inclusive) to 1000 mm (exclusive) triggers
-   the local LED and sends the local device ID to its ESP-NOW peer.
-3. Receiving a valid ESP-NOW message also requests the local LED to turn on.
-   Messages contain an `EspNowMessage` structure with the sender's configured
-   MAC address as 17 characters plus a null terminator (18 bytes total).
-   Both controllers must use this message format; older payloads are rejected.
+   the local LED and sends `TURN_ON_REQ` to all paired devices.
+3. Receiving `TURN_ON_REQ` from a paired device also requests the local LED to
+   turn on. `INVITE` messages are accepted only while pairing is active.
+   An `EspNowMessage` is a single byte holding the message type. All
+   controllers must run firmware with this format; messages of any other
+   length are ignored.
 4. The LED ramps up to the configured brightness, stays on for up to the
    configured timeout, then ramps down. A new trigger resets
    the on-time; a trigger during ramp-down starts the ramp-up again.
@@ -41,17 +42,9 @@ compatible with the ESP32-S2. Do not connect a COB LED directly to an ESP32 pin.
 
 ### Static Configuration
 
-Edit `Device_Config.hpp` and `Config_Handler.hpp` for the installation:
+Edit `Device_Config.hpp` for the installation. Peer MAC addresses are not set
+in code; they are discovered by pairing.
 
-- `device_id`: `0` for the ground floor or `1` for the first floor. Configure
-  the two controllers with opposite IDs. This value is no longer sent in the
-  message or used for recipient selection.
-- `GROUND_FLOOR_MAC` and `FIRST_FLOOR_MAC`: set these to the ESP-NOW MAC
-  addresses of the corresponding peer boards. The recipient is selected at
-  configuration loading using `device_mac` from the saved configuration:
-  a case-insensitive match with `GROUND_FLOOR_MAC` selects `FIRST_FLOOR_MAC`;
-  any other valid MAC selects `GROUND_FLOOR_MAC`. An invalid or unavailable
-  MAC prevents ESP-NOW initialization and sending; local lighting still works.
 - `MIN_DIST` / `MAX_DIST`: detection range in millimetres.
 - `DEFAULT_MAX_BRIGHT`, `DEFAULT_TURN_ON_DELAY_MS`,
   `DEFAULT_TURN_OFF_DELAY_MS`: initial LED settings, overridden by saved
@@ -60,17 +53,18 @@ Edit `Device_Config.hpp` and `Config_Handler.hpp` for the installation:
 
 ### Runtime Configuration (LittleFS)
 
-The firmware stores the LED settings and the device's station MAC address in
+The firmware stores the LED settings, the device's station MAC address and the
+paired devices in
 `/config.json` on the ESP32's flash storage (LittleFS):
 
 | JSON field | Allowed range | Default | Meaning |
 | --- | --- | --- | --- |
 | `max_enable_s` | 1–600 | 120 | Time before fading out, in seconds |
-| `max_bright` | 1–255 | 175 | Maximum PWM brightness; 255 is full brightness |
+| `max_bright` | 1–255 | 100 | Maximum PWM brightness; 255 is full brightness |
 | `turn_on_delay_ms` | 1–255 | 30 | Delay per fade-in step, in milliseconds |
-| `turn_off_delay_ms` | 1–255 | 90 | Delay per fade-out step, in milliseconds |
+| `turn_off_delay_ms` | 1–255 | 100 | Delay per fade-out step, in milliseconds |
 | `device_mac` | MAC address | Read from device | ESP32 station interface MAC address |
-| `send_mac` | MAC address | Derived from `device_mac` | ESP-NOW recipient address |
+| `peers` | Array of up to 10 MAC addresses | Empty | Paired devices |
 
 - **First run**: If `/config.json` is missing, saves all default settings
   using the same verified write as configuration updates.
@@ -84,12 +78,9 @@ use their defaults and are included in the next save. Invalid existing fields
 are rejected without replacing the file, including LED fields set to 0.
 If `device_mac` is absent, the firmware reads the station MAC and adds it to the
 configuration once. Existing valid MAC values are retained on subsequent boots
-and configuration updates. Both the device MAC and the recipient MAC are
+and configuration updates. Both the device MAC and the paired MAC addresses are
 displayed on the `/config` page.
-`deduce_send_mac()` selects the recipient immediately after reading the device
-MAC or loading it from JSON. The derived `send_mac` is saved with the other
-settings; missing or outdated values are corrected once during loading.
-ESP-NOW uses the prepared `send_MAC` pointer without repeating the selection.
+A legacy `send_mac` field is converted to `peers` once during loading.
 
 The configuration is loaded before Wi-Fi initialization in `setup()`. After
 connecting, open `http://<device-ip>/config` in a browser and sign in with the
@@ -99,7 +90,15 @@ startup window only; Wi-Fi is disconnected afterwards. The header on `/config`
 shows the seconds remaining in that same update window. JavaScript counts down
 from the remaining time reported by the firmware; refreshing the page does not
 restart the window. When it reaches zero, the page displays "Setup window ended"
-and disables the form.
+and disables saving and pairing requests. To request manual pairing, restart
+the controller and select **Request pairing** on `/config` before the window
+ends. The request is kept in RAM. After the setup window ends, ESP-NOW opens
+a pairing window of up to 30 seconds if requested or if no peers are saved.
+New peers are saved together in one LittleFS write operation when the window
+ends or the peer limit is reached. If no new peers are found, pairing does not
+write the configuration.
+The main loop starts only after pairing finishes. To discover each other,
+controllers need overlapping pairing windows.
 
 The firmware uses `LittleFS.begin(true)` to mount the filesystem. If mounting
 fails with a filesystem error (`ESP_FAIL`), it attempts to format the filesystem

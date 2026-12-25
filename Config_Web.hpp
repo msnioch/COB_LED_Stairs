@@ -3,12 +3,9 @@
 
 #include <ElegantOTA.h>
 
-bool config_ready_for_web = false;
-
 void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
-                            const char *password, const bool config_ready)
+                            const char *password)
 {
-  config_ready_for_web = config_ready;
   const String token = String(esp_random(), HEX) + String(esp_random(), HEX) +
                        String(esp_random(), HEX) + String(esp_random(), HEX);
 
@@ -16,10 +13,21 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
   {
     if (!request->authenticate(username, password))
       return request->requestAuthentication();
-    if (!config_ready_for_web)
+    if (!config_ready.load())
       return request->send(503, "text/plain", "Configuration unavailable; check serial log.");
 
     const uint32_t update_remaining_ms = firmware_update_remaining_ms();
+    const bool pairing_pending = pairing_request_pending();
+    String peer_list;
+    for (size_t i = 0; i < peer_count; ++i)
+    {
+      if (i > 0)
+        peer_list += ", ";
+      peer_list += format_mac_address(peer_macs[i]);
+    }
+    if (peer_list.length() == 0)
+      peer_list = "None";
+
     String page = F(R"HTML(<!doctype html>
 <html lang="en">
 <head>
@@ -104,8 +112,12 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
     <p class="device-mac">Device MAC: <code>)HTML");
     page += String(device_mac_address);
     page += F(R"HTML(</code></p>
-    <p class="device-mac">Recipient MAC: <code>)HTML");
-    page += String(send_mac_address);
+    <p class="device-mac">Paired peers ()HTML");
+    page += String(peer_count);
+    page += F("/");
+    page += String(MAX_PEERS);
+    page += F(R"HTML(): <code>)HTML");
+    page += peer_list;
     page += F(R"HTML(</code></p>
     <section class="card" aria-labelledby="lighting-title">
       <div class="card-heading">
@@ -115,7 +127,7 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
     if (request->hasParam("saved"))
       page += F("<p class=\"notice\" role=\"status\">Configuration saved.</p>");
     page += F(R"HTML(
-      <form method="post" action="/config">
+      <form id="config-form" method="post" action="/config">
         <label for="max_enable_s">Lighting duration</label>
         <div class="input-wrap">
           <input id="max_enable_s" name="max_enable_s" type="number" min="1" max="600" required aria-describedby="duration-hint" value=")HTML");
@@ -156,6 +168,26 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
         </div>
       </form>
     </section>
+    <section class="card" aria-labelledby="pairing-title">
+      <div class="card-heading">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M8 12h8M12 8v8"/></svg></span>
+        <div><h2 id="pairing-title">Device pairing</h2><p class="description">Pair with nearby devices for 30 seconds after the setup window ends</p></div>
+      </div>)HTML");
+    if (pairing_pending)
+      page += F("<p class=\"notice\" role=\"status\">Pairing requested. It will start after the setup window ends.</p>");
+    page += F(R"HTML(
+      <form id="pairing-form" method="post" action="/pairing">
+        <input type="hidden" name="token" value=")HTML");
+    page += token;
+    page += F(R"HTML(">
+        <div class="actions">
+          <button type="submit")HTML");
+    if (update_remaining_ms == 0 || pairing_pending || peer_count >= MAX_PEERS)
+      page += F(" disabled");
+    page += F(R"HTML(>Request pairing &rarr;</button>
+        </div>
+      </form>
+    </section>
   </main>
   <footer><div class="shell footer-content">COB LED STAIRS &nbsp;&middot;&nbsp; &copy; Mateusz &#346;nioch. All rights reserved.</div></footer>
   <script>
@@ -172,9 +204,10 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
         countdown.textContent = seconds > 0 ? `${seconds} s remaining` : 'Setup window ended';
         if (seconds === 0) {
           clearInterval(interval);
-          document.querySelectorAll('form input, form button').forEach(control => {
+          document.querySelectorAll('#config-form input, #config-form button').forEach(control => {
             control.disabled = true;
           });
+          document.querySelector('#pairing-form button').disabled = true;
         }
       };
       interval = setInterval(updateCountdown, 250);
@@ -194,7 +227,7 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
   {
     if (!request->authenticate(username, password))
       return request->requestAuthentication();
-    if (!config_ready_for_web)
+    if (!config_ready.load())
       return request->send(503, "text/plain", "Configuration unavailable; check serial log.");
     if (!request->hasParam("token", true) || request->getParam("token", true)->value() != token)
       return request->send(403, "text/plain", "Invalid request token.");
@@ -227,14 +260,31 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
     request->redirect("/config?saved=1");
   });
 
+  server.on("/pairing", HTTP_POST, [token, username, password](AsyncWebServerRequest *request)
+  {
+    if (!request->authenticate(username, password))
+      return request->requestAuthentication();
+    if (!config_ready.load())
+      return request->send(503, "text/plain", "Configuration unavailable; check serial log.");
+    if (!request->hasParam("token", true) || request->getParam("token", true)->value() != token)
+      return request->send(403, "text/plain", "Invalid request token.");
+    if (firmware_update_remaining_ms() == 0)
+      return request->send(409, "text/plain", "The setup window has ended.");
+    if (!request_pairing_window())
+      return request->send(409, "text/plain",
+                           "Pairing is already requested or the peer limit is reached.");
+
+    request->redirect("/config");
+  });
+
   ElegantOTA.onStart([]()
   {
-    config_ready_for_web = false;
+    config_ready.store(false);
     LittleFS.end();
   });
   ElegantOTA.onEnd([](bool)
   {
-    config_ready_for_web = load_config();
+    load_config();
   });
 }
 
