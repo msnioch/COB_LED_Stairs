@@ -31,7 +31,9 @@ void loop()
   const uint16_t distance = get_distance();
   if (distance >= MIN_DIST && distance < MAX_DIST)
   {
-    esp_now_send(send_MAC, (uint8_t *) &device_id, sizeof(device_id));
+    outgoing_message.type = EspNowMessageType::TURN_ON_REQ;
+    if (esp_now_send(send_MAC, (const uint8_t *) &outgoing_message, sizeof(outgoing_message)) != ESP_OK)
+      Serial.printf("Failed to send ESP-NOW message");
     req_turn_on_led = true;
   }
   Printf()

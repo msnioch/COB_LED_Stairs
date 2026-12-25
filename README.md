@@ -29,7 +29,10 @@ compatible with the ESP32-S2. Do not connect a COB LED directly to an ESP32 pin.
    readings.
 2. A measured distance from 100 mm (inclusive) to 1000 mm (exclusive) triggers
    the local LED and sends the local device ID to its ESP-NOW peer.
-3. Receiving an ESP-NOW message also requests the local LED to turn on.
+3. Receiving a valid ESP-NOW message also requests the local LED to turn on.
+   Messages contain an `EspNowMessage` structure with the sender's configured
+   MAC address as 17 characters plus a null terminator (18 bytes total).
+   Both controllers must use this message format; older payloads are rejected.
 4. The LED ramps up to the configured brightness, stays on for up to the
    configured timeout, then ramps down. A new trigger resets
    the on-time; a trigger during ramp-down starts the ramp-up again.
@@ -38,12 +41,17 @@ compatible with the ESP32-S2. Do not connect a COB LED directly to an ESP32 pin.
 
 ### Static Configuration
 
-Edit `Device_Config.hpp` and `Esp_Now.hpp` for the installation:
+Edit `Device_Config.hpp` and `Config_Handler.hpp` for the installation:
 
 - `device_id`: `0` for the ground floor or `1` for the first floor. Configure
-  the two controllers with opposite IDs.
+  the two controllers with opposite IDs. This value is no longer sent in the
+  message or used for recipient selection.
 - `GROUND_FLOOR_MAC` and `FIRST_FLOOR_MAC`: set these to the ESP-NOW MAC
-  addresses of the corresponding peer boards.
+  addresses of the corresponding peer boards. The recipient is selected at
+  configuration loading using `device_mac` from the saved configuration:
+  a case-insensitive match with `GROUND_FLOOR_MAC` selects `FIRST_FLOOR_MAC`;
+  any other valid MAC selects `GROUND_FLOOR_MAC`. An invalid or unavailable
+  MAC prevents ESP-NOW initialization and sending; local lighting still works.
 - `MIN_DIST` / `MAX_DIST`: detection range in millimetres.
 - `DEFAULT_MAX_BRIGHT`, `DEFAULT_TURN_ON_DELAY_MS`,
   `DEFAULT_TURN_OFF_DELAY_MS`: initial LED settings, overridden by saved
@@ -62,6 +70,7 @@ The firmware stores the LED settings and the device's station MAC address in
 | `turn_on_delay_ms` | 1–255 | 30 | Delay per fade-in step, in milliseconds |
 | `turn_off_delay_ms` | 1–255 | 90 | Delay per fade-out step, in milliseconds |
 | `device_mac` | MAC address | Read from device | ESP32 station interface MAC address |
+| `send_mac` | MAC address | Derived from `device_mac` | ESP-NOW recipient address |
 
 - **First run**: If `/config.json` is missing, saves all default settings
   using the same verified write as configuration updates.
@@ -75,7 +84,12 @@ use their defaults and are included in the next save. Invalid existing fields
 are rejected without replacing the file, including LED fields set to 0.
 If `device_mac` is absent, the firmware reads the station MAC and adds it to the
 configuration once. Existing valid MAC values are retained on subsequent boots
-and configuration updates. The MAC is also displayed on the `/config` page.
+and configuration updates. Both the device MAC and the recipient MAC are
+displayed on the `/config` page.
+`deduce_send_mac()` selects the recipient immediately after reading the device
+MAC or loading it from JSON. The derived `send_mac` is saved with the other
+settings; missing or outdated values are corrected once during loading.
+ESP-NOW uses the prepared `send_MAC` pointer without repeating the selection.
 
 The configuration is loaded before Wi-Fi initialization in `setup()`. After
 connecting, open `http://<device-ip>/config` in a browser and sign in with the

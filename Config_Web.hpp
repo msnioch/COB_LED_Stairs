@@ -104,6 +104,9 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
     <p class="device-mac">Device MAC: <code>)HTML");
     page += String(device_mac_address);
     page += F(R"HTML(</code></p>
+    <p class="device-mac">Recipient MAC: <code>)HTML");
+    page += String(send_mac_address);
+    page += F(R"HTML(</code></p>
     <section class="card" aria-labelledby="lighting-title">
       <div class="card-heading">
         <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></span>

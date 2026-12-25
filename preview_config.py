@@ -19,6 +19,7 @@ def main():
     defaults = {
         "update_remaining_ms": "0",
         "device_mac_address": "00:00:00:00:00:00",
+        "send_mac_address": "02:00:00:00:00:01",
     }
     for variable, macro in (
         ("config_max_enable_s", "DEFAULT_MAX_ENABLE_S"),

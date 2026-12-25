@@ -8,7 +8,9 @@
 #define CONFIG_FILE "/config.json"
 
 const uint16_t MAX_CONFIG_ENABLE_S = 600;
+const uint8_t *send_MAC = nullptr;
 String device_mac_address;
+String send_mac_address;
 uint16_t config_max_enable_s = DEFAULT_MAX_ENABLE_S;
 uint8_t config_max_bright = DEFAULT_MAX_BRIGHT;
 uint8_t config_turn_on_delay_ms = DEFAULT_TURN_ON_DELAY_MS;
@@ -37,6 +39,30 @@ bool is_valid_device_mac(const String &mac)
   return true;
 }
 
+bool deduce_send_mac()
+{
+  send_MAC = nullptr;
+  if (!is_valid_device_mac(device_mac_address))
+  {
+    Serial.println("Cannot select recipient: invalid device MAC address.");
+    return false;
+  }
+
+  char formatted_mac[18];
+  snprintf(formatted_mac, sizeof(formatted_mac),
+           "%02X:%02X:%02X:%02X:%02X:%02X",
+           GROUND_FLOOR_MAC[0], GROUND_FLOOR_MAC[1], GROUND_FLOOR_MAC[2],
+           GROUND_FLOOR_MAC[3], GROUND_FLOOR_MAC[4], GROUND_FLOOR_MAC[5]);
+  send_MAC = device_mac_address.equalsIgnoreCase(formatted_mac)
+               ? FIRST_FLOOR_MAC : GROUND_FLOOR_MAC;
+  snprintf(formatted_mac, sizeof(formatted_mac),
+           "%02X:%02X:%02X:%02X:%02X:%02X",
+           send_MAC[0], send_MAC[1], send_MAC[2],
+           send_MAC[3], send_MAC[4], send_MAC[5]);
+  send_mac_address = formatted_mac;
+  return true;
+}
+
 bool read_device_mac()
 {
   uint8_t mac[6];
@@ -52,7 +78,7 @@ bool read_device_mac()
            "%02X:%02X:%02X:%02X:%02X:%02X",
            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
   device_mac_address = formatted_mac;
-  return true;
+  return deduce_send_mac();
 }
 
 bool save_config(const uint16_t max_enable_s, const uint16_t max_bright,
@@ -75,9 +101,15 @@ bool save_config(const uint16_t max_enable_s, const uint16_t max_bright,
     Serial.println("Invalid device MAC address; configuration not saved.");
     return false;
   }
+  if (send_MAC == nullptr || !is_valid_device_mac(send_mac_address))
+  {
+    Serial.println("Invalid recipient MAC address; configuration not saved.");
+    return false;
+  }
 
   JsonDocument doc;
   doc["device_mac"] = device_mac_address;
+  doc["send_mac"] = send_mac_address;
   doc["max_enable_s"] = max_enable_s;
   doc["max_bright"] = max_bright;
   doc["turn_on_delay_ms"] = turn_on_delay_ms;
@@ -116,6 +148,8 @@ bool save_config(const uint16_t max_enable_s, const uint16_t max_bright,
       verification["max_enable_s"].as<uint16_t>() != max_enable_s ||
       !verification["device_mac"].is<const char *>() ||
       verification["device_mac"].as<String>() != device_mac_address ||
+      !verification["send_mac"].is<const char *>() ||
+      verification["send_mac"].as<String>() != send_mac_address ||
       !verification["max_bright"].is<uint16_t>() ||
       verification["max_bright"].as<uint16_t>() != max_bright ||
       !verification["turn_on_delay_ms"].is<uint16_t>() ||
@@ -145,6 +179,7 @@ bool save_config(const uint16_t max_enable_s, const uint16_t max_bright,
 
 bool load_config()
 {
+  send_MAC = nullptr;
   if (!LittleFS.begin(true))
   {
     Serial.println("Failed to initialize LittleFS!");
@@ -156,8 +191,13 @@ bool load_config()
     Printf("Config file not found, creating default...")
     if (!read_device_mac())
       return false;
-    return save_config(DEFAULT_MAX_ENABLE_S, DEFAULT_MAX_BRIGHT,
-                       DEFAULT_TURN_ON_DELAY_MS, DEFAULT_TURN_OFF_DELAY_MS);
+    if (!save_config(DEFAULT_MAX_ENABLE_S, DEFAULT_MAX_BRIGHT,
+                     DEFAULT_TURN_ON_DELAY_MS, DEFAULT_TURN_OFF_DELAY_MS))
+    {
+      send_MAC = nullptr;
+      return false;
+    }
+    return true;
   }
 
   File configFile = LittleFS.open(CONFIG_FILE, "r");
@@ -221,16 +261,25 @@ bool load_config()
       Serial.println("Invalid device_mac in config file.");
       return false;
     }
+    if (!deduce_send_mac())
+      return false;
   }
+
+  const bool needs_send_mac_migration = doc["send_mac"].isUnbound() ||
+      !doc["send_mac"].is<const char *>() ||
+      doc["send_mac"].as<String>() != send_mac_address;
 
   config_max_enable_s = doc["max_enable_s"].as<uint16_t>();
   config_max_bright = led_values[0];
   config_turn_on_delay_ms = led_values[1];
   config_turn_off_delay_ms = led_values[2];
-  if (needs_mac_migration &&
+  if ((needs_mac_migration || needs_send_mac_migration) &&
       !save_config(config_max_enable_s, config_max_bright,
                    config_turn_on_delay_ms, config_turn_off_delay_ms))
+  {
+    send_MAC = nullptr;
     return false;
+  }
   Printf("Loaded MAX_ENABLE_S: %u seconds", config_max_enable_s)
   return true;
 }
