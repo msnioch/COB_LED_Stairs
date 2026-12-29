@@ -10,7 +10,6 @@
 constexpr uint32_t PAIRING_WINDOW_MS = 30000;
 constexpr uint32_t INVITE_INTERVAL_MS = 1000;
 
-std::atomic<bool> req_turn_on_led{false};
 bool esp_now_ready = false;
 std::atomic<bool> pairing_active{false};
 std::atomic<bool> pairing_request_queued{false};
@@ -97,10 +96,10 @@ void run_pairing()
   }
 
   const size_t old_count = peer_count;
-  const uint32_t started_at = millis();
+  Timer pairing_timer;
   pairing_active = true;
 
-  while (peer_count < MAX_PEERS && millis() - started_at < PAIRING_WINDOW_MS)
+  while (peer_count < MAX_PEERS && pairing_timer.read_ms() < PAIRING_WINDOW_MS)
   {
     send_esp_now(broadcast_MAC, EspNowMessageType::INVITE);
     delay(INVITE_INTERVAL_MS);

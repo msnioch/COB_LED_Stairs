@@ -1,9 +1,9 @@
 #include "Device_Config.hpp"
 #include "Config_Handler.hpp"
+#include "LED_Handling.hpp"
 #include "Esp_Now.hpp"
 #include "Config_Web.hpp"
 #include "VL53L0X_Sensor.hpp"
-#include "LED_Handling.hpp"
 
 void setup()
 {
@@ -34,6 +34,7 @@ void loop()
   {
     req_turn_on_led = true;
     send_esp_now(nullptr, EspNowMessageType::TURN_ON_REQ);  // all paired peers
+    delay(ESP_NOW_SEND_INTERVAL_MS);
   }
   Printf()
 }

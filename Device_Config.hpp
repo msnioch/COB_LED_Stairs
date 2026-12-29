@@ -11,6 +11,7 @@ Timer main_timer;
 #define MIN_DIST 100
 #define MAX_DIST 1000
 #define LOOP_DELAY_MS 50
+#define ESP_NOW_SEND_INTERVAL_MS 1000
 
 // Led config
 #define DEFAULT_MAX_ENABLE_S 120

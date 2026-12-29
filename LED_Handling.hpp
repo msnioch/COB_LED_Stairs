@@ -1,6 +1,8 @@
 #ifndef LED_HANDLING
 #define LED_HANDLING
+#include <atomic>
 
+std::atomic<bool> req_turn_on_led{false};
 bool loc_led_turned_on = false;
 int16_t step = 0;
 
@@ -50,7 +52,7 @@ void led_handling_loop(void* parameter)
   {
     if (req_turn_on_led)
       turn_on_led();
-    else if (loc_led_turned_on && main_timer.read_s() > config_max_enable_s)
+    else if (loc_led_turned_on && main_timer.read_ms() >= SEC_TO_MS(config_max_enable_s))
       turn_off_led();
     Printf()
     delay(LOOP_DELAY_MS);
