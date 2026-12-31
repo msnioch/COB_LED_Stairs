@@ -31,9 +31,10 @@ compatible with the ESP32-S2. Do not connect a COB LED directly to an ESP32 pin.
    the local LED and sends `TURN_ON_REQ` to all paired devices.
 3. Receiving `TURN_ON_REQ` from a paired device also requests the local LED to
    turn on. `INVITE` messages are accepted only while pairing is active.
-   An `EspNowMessage` is a single byte holding the message type. All
-   controllers must run firmware with this format; messages of any other
-   length are ignored.
+   `TURN_ON_REQ`, `INVITE` and `SYNC_CONFIG_ACK` are single-byte messages.
+   `SYNC_CONFIG` also carries the four LED settings. A `SYNC_CONFIG` from a
+   paired device is confirmed with `SYNC_CONFIG_ACK`, then validated, saved and
+   applied by a dedicated FreeRTOS task; it is not forwarded to other peers.
 4. The LED ramps up to the configured brightness, stays on for up to the
    configured timeout, then ramps down. A new trigger resets
    the on-time; a trigger during ramp-down starts the ramp-up again.
@@ -71,7 +72,11 @@ paired devices in
 - **Subsequent runs**: Loads the saved value from `/config.json`.
 - **Updating**: Use the authenticated `/config` page to edit all four settings.
   Saving updates LittleFS and the running configuration together only after
-  the complete file has been written and verified.
+  the complete file has been written and verified. After the setup window
+  and any pairing finish, the device sends the latest saved settings to all
+  currently paired devices in a `SYNC_CONFIG` message, resending it every
+  second to each device until it replies with `SYNC_CONFIG_ACK` or until
+  `CONFIG_SYNC_RETRY_TIMEOUT_S` (300 seconds, set in `Device_Config.hpp`) passes.
 
 Older files containing only `max_enable_s` remain supported: missing LED fields
 use their defaults and are included in the next save. Invalid existing fields

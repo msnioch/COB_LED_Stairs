@@ -7,20 +7,44 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 
-constexpr uint32_t PAIRING_WINDOW_MS = 30000;
-constexpr uint32_t INVITE_INTERVAL_MS = 1000;
+#define PAIRING_WINDOW_TIMEOUT_S 60
+#define INVITE_RETRY_INTERVAL_MS 1000
+#define CONFIG_SYNC_RETRY_TIMEOUT_S 240
+#define CONFIG_SYNC_RETRY_INTERVAL_MS 1000
 
 bool esp_now_ready = false;
 std::atomic<bool> pairing_active{false};
 std::atomic<bool> pairing_request_queued{false};
-QueueHandle_t esp_now_receive_queue = nullptr;  // MAC addresses from INVITE
+std::atomic<bool> config_sync_pending{false};
+std::atomic<bool> config_sync_ack_pending[MAX_PEERS] = {};  // true = peer has not confirmed SYNC_CONFIG
+QueueHandle_t esp_now_receive_queue = nullptr;              // MAC addresses from INVITE
+QueueHandle_t esp_now_config_sync_queue = nullptr;          // latest received SYNC_CONFIG
 
-enum class EspNowMessageType : uint8_t { TURN_ON_REQ, INVITE };
+enum class EspNowMessageType : uint8_t { TURN_ON_REQ, INVITE, SYNC_CONFIG, SYNC_CONFIG_ACK };
 
 struct EspNowMessage
 {
   EspNowMessageType type;
 };
+
+struct EspNowConfigMessage
+{
+  EspNowMessageType type;
+  uint8_t max_bright;
+  uint8_t turn_on_delay_ms;
+  uint8_t turn_off_delay_ms;
+  uint16_t max_enable_s;
+};
+
+static_assert(sizeof(EspNowConfigMessage) == 6, "Unexpected ESP-NOW config message size");
+
+bool config_ack_waiting()
+{
+  for (size_t i = 0; i < peer_count; ++i)
+    if (config_sync_ack_pending[i])
+      return true;
+  return false;
+}
 
 void send_esp_now(const uint8_t *mac, EspNowMessageType type)
 {
@@ -32,6 +56,21 @@ void send_esp_now(const uint8_t *mac, EspNowMessageType type)
   const EspNowMessage message{type};
   if (esp_now_send(mac, (const uint8_t *) &message, sizeof(message)) != ESP_OK)
     Serial.println("Failed to send ESP-NOW message.");
+}
+
+void send_esp_now_config()
+{
+  if (!esp_now_ready)
+    return;
+
+  const EspNowConfigMessage message{
+    EspNowMessageType::SYNC_CONFIG, config_max_bright, config_turn_on_delay_ms,
+    config_turn_off_delay_ms, config_max_enable_s
+  };
+  for (size_t i = 0; i < peer_count; ++i)
+    if (config_sync_ack_pending[i] &&
+        esp_now_send(peer_macs[i], (const uint8_t *) &message, sizeof(message)) != ESP_OK)
+      Serial.println("Failed to send ESP-NOW config.");
 }
 
 bool add_esp_now_peer(const uint8_t *mac)
@@ -47,14 +86,68 @@ bool add_esp_now_peer(const uint8_t *mac)
 
 void on_data_recv(const esp_now_recv_info_t *info, const uint8_t *data, int len)
 {
-  if (len != sizeof(EspNowMessage))
+  if (len < 1)
     return;
 
-  const auto type = static_cast<EspNowMessageType>(data[0]);
-  if (type == EspNowMessageType::TURN_ON_REQ && esp_now_is_peer_exist(info->src_addr))
-    req_turn_on_led = true;
-  else if (type == EspNowMessageType::INVITE && pairing_active)
-    xQueueSend(esp_now_receive_queue, info->src_addr, 0);
+  switch (static_cast<EspNowMessageType>(data[0]))
+  {
+    case EspNowMessageType::TURN_ON_REQ:
+      if (len == sizeof(EspNowMessage) && esp_now_is_peer_exist(info->src_addr))
+        req_turn_on_led = true;
+      break;
+    case EspNowMessageType::INVITE:
+      if (len == sizeof(EspNowMessage) && pairing_active)
+        xQueueSend(esp_now_receive_queue, info->src_addr, 0);
+      break;
+    case EspNowMessageType::SYNC_CONFIG:
+      // Saving to LittleFS is too slow for this callback; received_config_task() does it.
+      if (len == sizeof(EspNowConfigMessage) && esp_now_is_peer_exist(info->src_addr))
+      {
+        xQueueOverwrite(esp_now_config_sync_queue, data);
+        send_esp_now(info->src_addr, EspNowMessageType::SYNC_CONFIG_ACK);
+      }
+      break;
+    case EspNowMessageType::SYNC_CONFIG_ACK:
+      if (len == sizeof(EspNowMessage))
+        for (size_t i = 0; i < peer_count; ++i)
+          if (memcmp(peer_macs[i], info->src_addr, 6) == 0)
+            config_sync_ack_pending[i] = false;
+      break;
+  }
+}
+
+// Saves received SYNC_CONFIG and resends own SYNC_CONFIG every second until all peers ACK
+// or CONFIG_SYNC_RETRY_TIMEOUT_S passes.
+void received_config_task(void *)
+{
+  Timer sync_retry_timer;  // the task starts right after the first SYNC_CONFIG is sent
+  EspNowConfigMessage message;
+  for (;;)
+  {
+    const TickType_t wait = config_ack_waiting()
+                              ? pdMS_TO_TICKS(CONFIG_SYNC_RETRY_INTERVAL_MS) : portMAX_DELAY;
+    if (xQueueReceive(esp_now_config_sync_queue, &message, wait) != pdTRUE)
+    {
+      if (sync_retry_timer.read_ms() < SEC_TO_MS(CONFIG_SYNC_RETRY_TIMEOUT_S))
+        send_esp_now_config();
+      else
+      {
+        for (size_t i = 0; i < peer_count; ++i)
+          config_sync_ack_pending[i] = false;
+        Serial.println("ESP-NOW config sync timeout.");
+      }
+      continue;
+    }
+
+    if (message.max_bright == 0 || message.turn_on_delay_ms == 0 ||
+        message.turn_off_delay_ms == 0 || message.max_enable_s == 0 ||
+        message.max_enable_s > MAX_CONFIG_ENABLE_S)
+      Serial.println("Received invalid ESP-NOW config.");
+    else if (!config_ready.load() ||
+             !save_config(message.max_enable_s, message.max_bright,
+                          message.turn_on_delay_ms, message.turn_off_delay_ms))
+      Serial.println("Failed to save received ESP-NOW config.");
+  }
 }
 
 void process_invites()
@@ -99,10 +192,10 @@ void run_pairing()
   Timer pairing_timer;
   pairing_active = true;
 
-  while (peer_count < MAX_PEERS && pairing_timer.read_ms() < PAIRING_WINDOW_MS)
+  while (peer_count < MAX_PEERS && pairing_timer.read_ms() < SEC_TO_MS(PAIRING_WINDOW_TIMEOUT_S))
   {
     send_esp_now(broadcast_MAC, EspNowMessageType::INVITE);
-    delay(INVITE_INTERVAL_MS);
+    delay(INVITE_RETRY_INTERVAL_MS);
     process_invites();
   }
 
@@ -117,7 +210,9 @@ bool init_esp_now()
     Serial.println("Could not set ESP-NOW channel 6.");
 
   esp_now_receive_queue = xQueueCreate(MAX_PEERS * 2, 6);
-  if (esp_now_receive_queue == nullptr || esp_now_init() != ESP_OK ||
+  esp_now_config_sync_queue = xQueueCreate(1, sizeof(EspNowConfigMessage));
+  if (esp_now_receive_queue == nullptr || esp_now_config_sync_queue == nullptr ||
+      esp_now_init() != ESP_OK ||
       esp_now_register_recv_cb(on_data_recv) != ESP_OK)
     return false;
 
@@ -128,7 +223,15 @@ bool init_esp_now()
   esp_now_ready = true;
   if (peer_count == 0 || pairing_request_queued.exchange(false))
     run_pairing();
-  return true;
+  if (config_sync_pending.exchange(false))
+  {
+    for (size_t i = 0; i < peer_count; ++i)
+      config_sync_ack_pending[i] = true;
+    send_esp_now_config();
+  }
+  // Created after config_sync_ack_pending is set, so the task starts with the right wait time.
+  return xTaskCreate(received_config_task, "received_config", 4096, nullptr, 0,
+                     nullptr) == pdPASS;
 }
 
 bool pairing_request_pending()

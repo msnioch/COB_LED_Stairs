@@ -257,6 +257,7 @@ void register_config_routes(ELEGANTOTA_WEBSERVER &server, const char *username,
     if (!save_config(values[0], values[1], values[2], values[3]))
       return request->send(500, "text/plain", "Failed to save configuration; check serial log.");
 
+    config_sync_pending.store(true);
     request->redirect("/config?saved=1");
   });
 
